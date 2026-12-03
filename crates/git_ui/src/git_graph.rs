@@ -22,9 +22,9 @@ use gpui::{
     Action, Anchor, AnyElement, App, Bounds, ClickEvent, ClipboardItem, DefiniteLength,
     DismissEvent, Div, DragMoveEvent, ElementId, Empty, Entity, EventEmitter, FocusHandle,
     Focusable, Hsla, MouseButton, MouseDownEvent, PathBuilder, Pixels, Point, ScrollEvent,
-    ScrollHandle, ScrollStrategy, SharedString, Stateful, Subscription, Task, TextStyleRefinement,
-    UniformListScrollHandle, WeakEntity, Window, actions, anchored, deferred, point, prelude::*,
-    px, uniform_list,
+    ScrollHandle, ScrollSensitivity, ScrollStrategy, SharedString, Stateful, Subscription, Task,
+    TextStyleRefinement, UniformListScrollHandle, WeakEntity, Window, actions, anchored, deferred,
+    point, prelude::*, px, uniform_list,
 };
 use language::line_diff;
 use markdown::{Markdown, MarkdownElement};
@@ -4219,7 +4219,9 @@ impl GitGraph {
         cx: &mut Context<Self>,
     ) {
         let line_height = window.line_height();
-        let delta = event.delta.pixel_delta(line_height);
+        let delta = event
+            .scaled_delta(&ScrollSensitivity::get(cx), cx)
+            .pixel_delta(line_height);
 
         let table_state = self.table_interaction_state.read(cx);
         let current_offset = table_state.scroll_offset();

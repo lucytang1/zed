@@ -1078,7 +1078,6 @@ fn scroll_event(
         modifiers: Modifiers::default(),
         touch_phase,
         source: ScrollSource::Touch,
-        raw_delta: None,
     }
 }
 

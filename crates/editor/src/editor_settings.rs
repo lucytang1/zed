@@ -1,6 +1,6 @@
 use core::num;
 
-use gpui::{App, ScrollSensitivity};
+use gpui::{App, ScrollSensitivity, ScrollSource};
 use language::CursorShape;
 use project::project_settings::DiagnosticSeverity;
 pub use settings::{
@@ -226,24 +226,24 @@ impl EditorSettings {
 }
 
 pub(crate) fn init(cx: &mut App) {
-    update_scroll_sensitivity(cx);
-    cx.observe_global::<SettingsStore>(update_scroll_sensitivity)
-        .detach();
-}
-
-fn update_scroll_sensitivity(cx: &mut App) {
     if !cx.has_global::<SettingsStore>() {
         return;
     }
 
-    let settings = EditorSettings::get_global(cx);
-    let sensitivity = ScrollSensitivity::new(
-        settings.scroll_sensitivity,
-        settings.fast_scroll_sensitivity,
-    );
-    if ScrollSensitivity::get(cx) != sensitivity {
-        cx.set_global(sensitivity);
-    }
+    cx.set_global(ScrollSensitivity::new(|event, cx| {
+        // Touch pans should track the finger directly rather than through a multiplier.
+        if event.source == ScrollSource::Touch {
+            return 1.0;
+        }
+
+        let settings = EditorSettings::get_global(cx);
+        if event.modifiers.alt {
+            settings.fast_scroll_sensitivity
+        } else {
+            settings.scroll_sensitivity
+        }
+        .max(0.01)
+    }));
 }
 
 impl Settings for EditorSettings {

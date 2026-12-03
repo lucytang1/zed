@@ -3,7 +3,7 @@ use crate::{
     LongPressEvent, Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
 };
 use smallvec::SmallVec;
-use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
+use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf, rc::Rc};
 
 /// An event from a platform input source.
 pub trait InputEvent: Sealed + 'static {
@@ -524,14 +524,8 @@ pub struct ScrollEvent {
     /// started, so the whole gesture stays with the container it began on.
     pub position: Point<Pixels>,
 
-    /// The change in scroll position for this event, after applying
-    /// [`ScrollSensitivity`].
+    /// The change in scroll position for this event.
     pub delta: ScrollDelta,
-
-    /// The change in scroll position before applying [`ScrollSensitivity`].
-    /// This is `None` for events that have not been scaled, such as events
-    /// created outside of the platform input pipeline.
-    pub raw_delta: Option<ScrollDelta>,
 
     /// The modifiers that were held down when the scroll happened.
     pub modifiers: Modifiers,
@@ -544,53 +538,45 @@ pub struct ScrollEvent {
 }
 
 impl ScrollEvent {
-    /// Returns the scroll delta before any sensitivity multiplier was applied.
-    ///
-    /// Handlers that interpret scrolling as zooming should use this instead of
-    /// [`Self::delta`], so that scroll sensitivity only affects scrolling.
-    pub fn unscaled_delta(&self) -> ScrollDelta {
-        self.raw_delta.unwrap_or(self.delta)
+    /// Returns the scroll delta scaled by the given [`ScrollSensitivity`].
+    pub fn scaled_delta(&self, sensitivity: &ScrollSensitivity, cx: &App) -> ScrollDelta {
+        self.delta.scale(sensitivity.multiplier(self, cx))
     }
 }
 
-/// Multipliers applied to scroll deltas from pointing devices.
+/// Resolves the multiplier applied to a scroll event.
 ///
-/// The modifiers are read from the [`ScrollEvent`]: holding Alt/Option selects
-/// the fast multiplier. Values below `0.01` are clamped so that scrolling
-/// cannot be disabled accidentally.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScrollSensitivity {
-    /// The multiplier applied to normal scroll events.
-    pub normal: f32,
-    /// The multiplier applied while the Alt/Option key is held.
-    pub fast: f32,
-}
+/// GPUI does not prescribe which modifiers trigger faster scrolling.
+/// Applications can install a global resolver with `cx.set_global(...)` or set
+/// one on an individual scrollable element to implement their own policy.
+#[derive(Clone)]
+pub struct ScrollSensitivity(Rc<dyn Fn(&ScrollEvent, &App) -> f32>);
 
 impl ScrollSensitivity {
-    /// Creates a new scroll sensitivity.
-    pub const fn new(normal: f32, fast: f32) -> Self {
-        Self { normal, fast }
+    /// Creates a resolver that computes the multiplier for each scroll event.
+    pub fn new(resolver: impl Fn(&ScrollEvent, &App) -> f32 + 'static) -> Self {
+        Self(Rc::new(resolver))
     }
 
-    /// Returns the multiplier for the given modifiers.
-    pub fn multiplier(&self, modifiers: &Modifiers) -> f32 {
-        let multiplier = if modifiers.alt {
-            self.fast
-        } else {
-            self.normal
-        };
-        multiplier.max(0.01)
+    /// Creates a resolver with a fixed multiplier.
+    pub fn fixed(multiplier: f32) -> Self {
+        Self::new(move |_, _| multiplier)
+    }
+
+    /// Returns the multiplier for the given event.
+    pub fn multiplier(&self, event: &ScrollEvent, cx: &App) -> f32 {
+        (self.0)(event, cx)
     }
 
     /// Returns the application-wide scroll sensitivity.
     pub fn get(cx: &App) -> Self {
-        cx.try_global::<Self>().copied().unwrap_or_default()
+        cx.try_global::<Self>().cloned().unwrap_or_default()
     }
 }
 
 impl Default for ScrollSensitivity {
     fn default() -> Self {
-        Self::new(1.0, 1.0)
+        Self::fixed(1.0)
     }
 }
 

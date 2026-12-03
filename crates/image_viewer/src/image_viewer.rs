@@ -13,9 +13,9 @@ use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Element, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, Font, GlobalElementId, InspectorElementId, InteractiveElement,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PinchEvent, Pixels, Point, Render, RenderImage, ScrollDelta, ScrollEvent, Style,
-    Styled, Subscription, Task, WeakEntity, Window, actions, checkerboard, div, img, point, px,
-    size,
+    ParentElement, PinchEvent, Pixels, Point, Render, RenderImage, ScrollDelta, ScrollEvent,
+    ScrollSensitivity, Style, Styled, Subscription, Task, WeakEntity, Window, actions,
+    checkerboard, div, img, point, px, size,
 };
 use language::File as _;
 use persistence::ImageViewerDb;
@@ -293,7 +293,7 @@ impl ImageView {
         cx: &mut Context<Self>,
     ) {
         if event.modifiers.control || event.modifiers.platform {
-            let delta: f32 = match event.unscaled_delta() {
+            let delta: f32 = match event.delta {
                 ScrollDelta::Pixels(pixels) => pixels.y.into(),
                 ScrollDelta::Lines(lines) => lines.y * SCROLL_LINE_MULTIPLIER,
             };
@@ -304,7 +304,8 @@ impl ImageView {
             };
             self.set_zoom(self.zoom_level * zoom_factor, Some(event.position), cx);
         } else {
-            let delta = match event.delta {
+            let multiplier = ScrollSensitivity::get(cx).multiplier(event, cx);
+            let delta = match event.delta.scale(multiplier) {
                 ScrollDelta::Pixels(pixels) => pixels,
                 ScrollDelta::Lines(lines) => lines.map(|d| px(d * SCROLL_LINE_MULTIPLIER)),
             };

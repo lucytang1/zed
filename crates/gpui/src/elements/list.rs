@@ -51,7 +51,10 @@ impl List {
     }
 
     /// Override the application-wide [`ScrollSensitivity`] for scroll events
-    /// targeting this list.
+    /// handled by this list.
+    ///
+    /// The resolver receives each scroll event, so it can vary the multiplier
+    /// based on modifiers or other input state.
     pub fn scroll_sensitivity(mut self, sensitivity: ScrollSensitivity) -> Self {
         self.scroll_sensitivity = Some(sensitivity);
         self
@@ -1564,11 +1567,7 @@ impl Element for List {
         let mut style = Style::default();
         style.refine(&self.style);
 
-        let hitbox = window.insert_hitbox_with_scroll_sensitivity(
-            bounds,
-            HitboxBehavior::Normal,
-            self.scroll_sensitivity,
-        );
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
         let padding = content_insets(&style, bounds.size, window.rem_size());
 
@@ -1640,10 +1639,15 @@ impl Element for List {
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
+        let scroll_sensitivity = self.scroll_sensitivity.clone();
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
-                accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
+                let sensitivity = scroll_sensitivity
+                    .clone()
+                    .unwrap_or_else(|| ScrollSensitivity::get(cx));
+                accumulated_scroll_delta = accumulated_scroll_delta
+                    .coalesce(event.delta.scale(sensitivity.multiplier(event, cx)));
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(
                     &scroll_top,

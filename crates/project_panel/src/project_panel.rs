@@ -23,7 +23,7 @@ use gpui::{
     FileDropEvent, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, KeyContext,
     ListHorizontalSizingBehavior, ListSizingBehavior, Modifiers, ModifiersChangedEvent,
     MouseButton, MouseDownEvent, MouseExitEvent, ParentElement, PathPromptOptions, Pixels, Point,
-    PromptLevel, Render, ScrollStrategy, Stateful, Styled, Subscription, Task,
+    PromptLevel, Render, ScrollSensitivity, ScrollStrategy, Stateful, Styled, Subscription, Task,
     UniformListScrollHandle, WeakEntity, Window, actions, anchored, deferred, div, hsla,
     linear_color_stop, linear_gradient, point, px, size, transparent_white, uniform_list,
 };
@@ -7997,7 +7997,9 @@ impl Render for ProjectPanel {
                                         let base_handle = &state.base_handle;
                                         let current_offset = base_handle.offset();
                                         let max_offset = base_handle.max_offset();
-                                        let delta = event.delta.pixel_delta(window.line_height());
+                                        let delta = event
+                                            .scaled_delta(&ScrollSensitivity::get(cx), cx)
+                                            .pixel_delta(window.line_height());
                                         let new_offset = (current_offset + delta)
                                             .clamp(&max_offset.neg(), &Point::default());
 

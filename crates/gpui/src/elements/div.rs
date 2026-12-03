@@ -406,11 +406,10 @@ impl Interactivity {
     }
 
     /// Override the application-wide [`ScrollSensitivity`] for scroll events
-    /// targeting this element.
+    /// handled by this element.
     ///
-    /// This can be used to give individual scrollable regions their own
-    /// sensitivity, and takes precedence over the sensitivity of any outer
-    /// scrollable region.
+    /// The resolver receives each scroll event, so it can vary the multiplier
+    /// based on modifiers or other input state.
     pub fn scroll_sensitivity(&mut self, sensitivity: ScrollSensitivity) {
         self.scroll_sensitivity = Some(sensitivity);
     }
@@ -1109,11 +1108,10 @@ pub trait InteractiveElement: Sized {
     }
 
     /// Override the application-wide [`ScrollSensitivity`] for scroll events
-    /// targeting this element.
+    /// handled by this element.
     ///
-    /// This can be used to give individual scrollable regions their own
-    /// sensitivity, and takes precedence over the sensitivity of any outer
-    /// scrollable region.
+    /// The resolver receives each scroll event, so it can vary the multiplier
+    /// based on modifiers or other input state.
     fn scroll_sensitivity(mut self, sensitivity: ScrollSensitivity) -> Self {
         self.interactivity().scroll_sensitivity(sensitivity);
         self
@@ -2501,11 +2499,7 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox_with_scroll_sensitivity(
-                                    bounds,
-                                    self.hitbox_behavior,
-                                    self.scroll_sensitivity,
-                                ))
+                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
                             } else {
                                 None
                             };
@@ -2529,7 +2523,6 @@ impl Interactivity {
             || style.mouse_cursor.is_some()
             || self.group.is_some()
             || self.scroll_offset.is_some()
-            || self.scroll_sensitivity.is_some()
             || self.tracked_focus_handle.is_some()
             || self.hover_style.is_some()
             || self.group_hover_style.is_some()
@@ -3466,6 +3459,7 @@ impl Interactivity {
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
             let ongoing_scroll = self.ongoing_scroll.clone();
+            let scroll_sensitivity = self.scroll_sensitivity.clone();
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -3476,7 +3470,13 @@ impl Interactivity {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
-                    let mut delta = event.delta.pixel_delta(line_height);
+                    let sensitivity = scroll_sensitivity
+                        .clone()
+                        .unwrap_or_else(|| ScrollSensitivity::get(cx));
+                    let mut delta = event
+                        .delta
+                        .scale(sensitivity.multiplier(event, cx))
+                        .pixel_delta(line_height);
 
                     if restrict_scroll_to_axis
                         && event.delta.precise()
@@ -5821,8 +5821,8 @@ mod tests {
                 .size(px(100.))
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll_handle);
-            let scroller = match self.sensitivity {
-                Some(sensitivity) => scroller.scroll_sensitivity(sensitivity),
+            let scroller = match &self.sensitivity {
+                Some(sensitivity) => scroller.scroll_sensitivity(sensitivity.clone()),
                 None => scroller,
             };
 
@@ -5840,7 +5840,11 @@ mod tests {
             sensitivity: None,
         });
         cx.run_until_parked();
-        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+        cx.update(|_, cx| {
+            cx.set_global(ScrollSensitivity::new(|event, _cx| {
+                if event.modifiers.alt { 5.0 } else { 2.0 }
+            }));
+        });
 
         let position = point(px(50.), px(50.));
         cx.simulate_event(ScrollEvent {
@@ -5880,10 +5884,16 @@ mod tests {
         let scroll_handle = ScrollHandle::new();
         let (_view, cx) = cx.add_window_view(|_, _| SensitiveScrollView {
             scroll_handle: scroll_handle.clone(),
-            sensitivity: Some(ScrollSensitivity::new(1.0, 10.0)),
+            sensitivity: Some(ScrollSensitivity::new(|event, _cx| {
+                if event.modifiers.alt { 10.0 } else { 1.0 }
+            })),
         });
         cx.run_until_parked();
-        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+        cx.update(|_, cx| {
+            cx.set_global(ScrollSensitivity::new(|event, _cx| {
+                if event.modifiers.alt { 5.0 } else { 2.0 }
+            }));
+        });
 
         let position = point(px(50.), px(50.));
         cx.simulate_event(ScrollEvent {
@@ -5909,14 +5919,22 @@ mod tests {
     }
 
     #[gpui::test]
-    fn scroll_sensitivity_does_not_apply_to_touch_pans(cx: &mut TestAppContext) {
+    fn scroll_sensitivity_resolver_receives_touch_pans(cx: &mut TestAppContext) {
         let scroll_handle = ScrollHandle::new();
         let (_view, cx) = cx.add_window_view(|_, _| SensitiveScrollView {
             scroll_handle: scroll_handle.clone(),
             sensitivity: None,
         });
         cx.run_until_parked();
-        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+        cx.update(|_, cx| {
+            cx.set_global(ScrollSensitivity::new(|event, _cx| {
+                if event.source == ScrollSource::Touch {
+                    1.0
+                } else {
+                    2.0
+                }
+            }));
+        });
 
         cx.simulate_event(ScrollEvent {
             position: point(px(50.), px(50.)),

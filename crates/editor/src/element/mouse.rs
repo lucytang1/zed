@@ -6,8 +6,8 @@ use feature_flags::{DiffReviewFeatureFlag, FeatureFlagAppExt as _};
 use gpui::{
     AnyElement, App, AvailableSpace, ClickEvent, Context, DispatchPhase, Element, MouseButton,
     MouseClickEvent, MouseDownEvent, MouseMoveEvent, MousePressureEvent, MouseUpEvent,
-    ParentElement, Pixels, PressureStage, ScrollDelta, ScrollEvent, Window, anchored, deferred,
-    point, px,
+    ParentElement, Pixels, PressureStage, ScrollDelta, ScrollEvent, ScrollSensitivity, Window,
+    anchored, deferred, point, px,
 };
 use multi_buffer::MultiBufferRow;
 use project::DisableAiSettings;
@@ -484,26 +484,25 @@ impl EditorElement {
         &mut self,
         layout: &EditorLayout,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) {
         window.on_mouse_event({
             let position_map = layout.position_map.clone();
             let editor = self.editor.clone();
             let hitbox = layout.hitbox.clone();
+            let scroll_sensitivity = ScrollSensitivity::get(cx);
             let mut delta = ScrollDelta::default();
 
             move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    delta = delta.coalesce(event.delta);
+                    let multiplier = scroll_sensitivity.multiplier(event, cx);
+                    delta = delta.coalesce(event.delta.scale(multiplier));
 
                     if event.modifiers.secondary(cx)
                         && editor.read(cx).enable_mouse_wheel_zoom
                         && EditorSettings::get_global(cx).mouse_wheel_zoom
                     {
-                        theme_settings::adjust_buffer_font_size_for_scroll(
-                            event.unscaled_delta(),
-                            cx,
-                        );
+                        theme_settings::adjust_buffer_font_size_for_scroll(event.delta, cx);
                         cx.stop_propagation();
                     } else {
                         editor.update(cx, |editor, cx| {

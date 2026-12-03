@@ -11,8 +11,8 @@ use editor::{
 use gpui::{
     Action, AnyElement, App, ClipboardEntry, Corners, DismissEvent, Entity, EventEmitter,
     ExternalPaths, FocusHandle, Focusable, Font, KeyContext, KeyDownEvent, Keystroke, MouseButton,
-    MouseDownEvent, Pixels, Point as GpuiPoint, Rems, Render, ScrollEvent, Styled, Subscription,
-    Task, TaskExt, WeakEntity, actions, anchored, deferred, div,
+    MouseDownEvent, Pixels, Point as GpuiPoint, Rems, Render, ScrollEvent, ScrollSensitivity,
+    Styled, Subscription, Task, TaskExt, WeakEntity, actions, anchored, deferred, div,
 };
 use persistence::TerminalDb;
 use project::{Project, ProjectEntryId, search::SearchQuery};
@@ -758,10 +758,15 @@ impl TerminalView {
             && matches!(self.mode, TerminalMode::Standalone)
             && EditorSettings::get_global(cx).mouse_wheel_zoom
         {
-            theme_settings::adjust_buffer_font_size_for_scroll(event.unscaled_delta(), cx);
+            theme_settings::adjust_buffer_font_size_for_scroll(event.delta, cx);
             return cx.stop_propagation();
         }
 
+        let multiplier = ScrollSensitivity::get(cx).multiplier(event, cx);
+        let event = &ScrollEvent {
+            delta: event.delta.scale(multiplier),
+            ..event.clone()
+        };
         let terminal_content = self.terminal.read(cx).last_content();
 
         if self.block_below_cursor.is_some() && terminal_content.display_offset == 0 {

@@ -540,7 +540,7 @@ fn on_mermaid_zoom_scroll(
         if !(event.modifiers.control || event.modifiers.platform) {
             return;
         }
-        let scroll_ticks = mermaid_zoom_ticks(event.unscaled_delta());
+        let scroll_ticks = mermaid_zoom_ticks(event.delta);
         if scroll_ticks != 0.0 {
             let zoom_changed = markdown.update(cx, |markdown, cx| {
                 let current_zoom = markdown.mermaid_zoom_level(source_offset);

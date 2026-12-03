@@ -10,9 +10,9 @@ use std::{
 use editor::{Editor, EditorElement, EditorStyle};
 use gpui::{
     Action, Along, AppContext, Axis, DismissEvent, DragMoveEvent, Empty, Entity, FocusHandle,
-    Focusable, ListHorizontalSizingBehavior, MouseButton, Point, ScrollEvent, ScrollStrategy,
-    Subscription, Task, TextStyle, UniformList, UniformListScrollHandle, WeakEntity, actions,
-    anchored, deferred, uniform_list,
+    Focusable, ListHorizontalSizingBehavior, MouseButton, Point, ScrollEvent, ScrollSensitivity,
+    ScrollStrategy, Subscription, Task, TextStyle, UniformList, UniformListScrollHandle,
+    WeakEntity, actions, anchored, deferred, uniform_list,
 };
 use notifications::status_toast::StatusToast;
 use project::debugger::{MemoryCell, dap_command::DataBreakpointContext, session::Session};
@@ -231,9 +231,11 @@ impl MemoryView {
         )
         .track_scroll(&view_state.scroll_handle)
         .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-        .on_scroll(cx.listener(|this, evt: &ScrollEvent, window, _| {
+        .on_scroll(cx.listener(|this, evt: &ScrollEvent, window, cx| {
             let mut view_state = this.view_state();
-            let delta = evt.delta.pixel_delta(window.line_height());
+            let delta = evt
+                .scaled_delta(&ScrollSensitivity::get(cx), cx)
+                .pixel_delta(window.line_height());
             let current_offset = view_state.scroll_handle.offset();
             view_state
                 .set_offset(current_offset.apply_along(Axis::Vertical, |offset| offset + delta.y));

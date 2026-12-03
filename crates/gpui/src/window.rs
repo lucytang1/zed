@@ -18,14 +18,14 @@ use crate::{
     PathHash, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
     PlatformWindow, Point, PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render,
     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
-    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene,
-    ScrollSensitivity, ScrollSource, Shadow, SharedString, Size, SpriteAnimation,
-    SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
-    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
-    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
-    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
-    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
+    SharedString, Size, SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style,
+    SubpixelSprite, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, Task,
+    TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
+    TextStyleRefinement, ThermalState, TransformationMatrix, Underline, UnderlineStyle,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations,
+    WindowInsets, WindowOptions, WindowParams, WindowTextSystem, WindowVisibility, point,
+    prelude::*, px, rems, size, transparent_black,
 };
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
@@ -854,11 +854,6 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
-    /// The scroll sensitivity to use for scroll events targeting this hitbox.
-    ///
-    /// When `None`, the application-wide [`ScrollSensitivity`] is used. Inner
-    /// hitboxes take precedence over outer ones.
-    pub scroll_sensitivity: Option<ScrollSensitivity>,
 }
 
 impl Hitbox {
@@ -1203,22 +1198,6 @@ impl Frame {
             hit_test.hover_hitbox_count = hit_test.ids.len();
         }
         hit_test
-    }
-
-    fn scroll_sensitivity_at(&self, position: Point<Pixels>) -> Option<ScrollSensitivity> {
-        for hitbox in self.hitboxes.iter().rev() {
-            let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            if !bounds.contains(&position) {
-                continue;
-            }
-            if let Some(sensitivity) = hitbox.scroll_sensitivity {
-                return Some(sensitivity);
-            }
-            if hitbox.behavior == HitboxBehavior::BlockMouse {
-                break;
-            }
-        }
-        None
     }
 
     pub(crate) fn focus_path(&self) -> SmallVec<[FocusId; 8]> {
@@ -5918,19 +5897,6 @@ impl Window {
     ///
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
-        self.insert_hitbox_with_scroll_sensitivity(bounds, behavior, None)
-    }
-
-    /// Like [`Self::insert_hitbox`], but overrides the scroll sensitivity for
-    /// scroll events that target this hitbox.
-    ///
-    /// This method should only be called as part of the prepaint phase of element drawing.
-    pub fn insert_hitbox_with_scroll_sensitivity(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        behavior: HitboxBehavior,
-        scroll_sensitivity: Option<ScrollSensitivity>,
-    ) -> Hitbox {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = self.content_mask();
@@ -5941,7 +5907,6 @@ impl Window {
             bounds,
             content_mask,
             behavior,
-            scroll_sensitivity,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
@@ -6305,21 +6270,9 @@ impl Window {
                 self.capslock = modifiers_changed.capslock;
                 PlatformInput::ModifiersChanged(modifiers_changed)
             }
-            PlatformInput::Scroll(mut scroll_wheel) => {
+            PlatformInput::Scroll(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
                 self.modifiers = scroll_wheel.modifiers;
-                if scroll_wheel.source == ScrollSource::Pointer {
-                    let sensitivity = self
-                        .rendered_frame
-                        .scroll_sensitivity_at(scroll_wheel.position)
-                        .unwrap_or_else(|| ScrollSensitivity::get(cx));
-                    let multiplier = sensitivity.multiplier(&scroll_wheel.modifiers);
-                    if multiplier != 1.0 {
-                        let delta = scroll_wheel.raw_delta.unwrap_or(scroll_wheel.delta);
-                        scroll_wheel.raw_delta = Some(delta);
-                        scroll_wheel.delta = delta.scale(multiplier);
-                    }
-                }
                 PlatformInput::Scroll(scroll_wheel)
             }
             PlatformInput::Pinch(pinch) => {
