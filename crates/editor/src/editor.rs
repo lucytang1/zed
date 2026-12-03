@@ -359,6 +359,7 @@ impl Navigated {
 }
 
 pub fn init(cx: &mut App) {
+    editor_settings::init(cx);
     cx.set_global(GlobalBlameRenderer(Arc::new(())));
     cx.set_global(breadcrumbs::RenderBreadcrumbText(render_breadcrumb_text));
 

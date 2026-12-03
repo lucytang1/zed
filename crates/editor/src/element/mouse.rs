@@ -484,23 +484,13 @@ impl EditorElement {
         &mut self,
         layout: &EditorLayout,
         window: &mut Window,
-        cx: &mut App,
+        _cx: &mut App,
     ) {
         window.on_mouse_event({
             let position_map = layout.position_map.clone();
             let editor = self.editor.clone();
             let hitbox = layout.hitbox.clone();
             let mut delta = ScrollDelta::default();
-
-            // Set a minimum scroll_sensitivity of 0.01 to make sure the user doesn't
-            // accidentally turn off their scrolling.
-            let base_scroll_sensitivity =
-                EditorSettings::get_global(cx).scroll_sensitivity.max(0.01);
-
-            // Use a minimum fast_scroll_sensitivity for same reason above
-            let fast_scroll_sensitivity = EditorSettings::get_global(cx)
-                .fast_scroll_sensitivity
-                .max(0.01);
 
             move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
@@ -510,17 +500,12 @@ impl EditorElement {
                         && editor.read(cx).enable_mouse_wheel_zoom
                         && EditorSettings::get_global(cx).mouse_wheel_zoom
                     {
-                        theme_settings::adjust_buffer_font_size_for_scroll(event.delta, cx);
+                        theme_settings::adjust_buffer_font_size_for_scroll(
+                            event.unscaled_delta(),
+                            cx,
+                        );
                         cx.stop_propagation();
                     } else {
-                        let scroll_sensitivity = {
-                            if event.modifiers.alt {
-                                fast_scroll_sensitivity
-                            } else {
-                                base_scroll_sensitivity
-                            }
-                        };
-
                         editor.update(cx, |editor, cx| {
                             let line_height = position_map.line_height;
                             let glyph_width = position_map.em_layout_width;
@@ -542,11 +527,11 @@ impl EditorElement {
                             let current_scroll_position = position_map.snapshot.scroll_position();
                             let x = (current_scroll_position.x
                                 * ScrollPixelOffset::from(glyph_width)
-                                - ScrollPixelOffset::from(delta.x * scroll_sensitivity))
+                                - ScrollPixelOffset::from(delta.x))
                                 / ScrollPixelOffset::from(glyph_width);
                             let y = (current_scroll_position.y
                                 * ScrollPixelOffset::from(line_height)
-                                - ScrollPixelOffset::from(delta.y * scroll_sensitivity))
+                                - ScrollPixelOffset::from(delta.y))
                                 / ScrollPixelOffset::from(line_height);
                             let mut scroll_position =
                                 point(x, y).clamp(&point(0., 0.), &position_map.scroll_max);

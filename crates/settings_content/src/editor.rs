@@ -92,8 +92,9 @@ pub struct EditorSettingsContent {
     /// Default: 5.
     #[serde(serialize_with = "crate::serialize_optional_f32_with_two_decimal_places")]
     pub horizontal_scroll_margin: Option<f32>,
-    /// Scroll sensitivity multiplier. This multiplier is applied
-    /// to both the horizontal and vertical delta values while scrolling.
+    /// Scroll sensitivity multiplier applied to pointer-driven scrolling in
+    /// all scrollable surfaces. This multiplier is applied to both the
+    /// horizontal and vertical delta values while scrolling.
     ///
     /// Default: 1.0
     #[serde(serialize_with = "crate::serialize_optional_f32_with_two_decimal_places")]
@@ -103,9 +104,10 @@ pub struct EditorSettingsContent {
     ///
     /// Default: false
     pub mouse_wheel_zoom: Option<bool>,
-    /// Scroll sensitivity multiplier for fast scrolling. This multiplier is applied
-    /// to both the horizontal and vertical delta values while scrolling. Fast scrolling
-    /// happens when a user holds the alt or option key while scrolling.
+    /// Scroll sensitivity multiplier for fast scrolling in all scrollable
+    /// surfaces. This multiplier is applied to both the horizontal and vertical
+    /// delta values while scrolling. Fast scrolling happens when a user holds
+    /// the alt or option key while scrolling.
     ///
     /// Default: 4.0
     #[serde(serialize_with = "crate::serialize_optional_f32_with_two_decimal_places")]

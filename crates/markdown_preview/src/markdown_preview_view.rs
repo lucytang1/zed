@@ -2369,7 +2369,8 @@ mod tests {
     use gpui::UpdateGlobal as _;
     use gpui::{
         App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, MouseDownEvent,
-        MouseUpEvent, TestAppContext, VisualTestContext, WindowHandle, px,
+        MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, VisualTestContext,
+        WindowHandle, point, px,
     };
     use language::{Buffer, DiskState, Point};
     use project::{Project, ProjectPath};
@@ -4217,6 +4218,73 @@ mod tests {
             })
             .unwrap();
         (multi_workspace, editor)
+    }
+
+    #[gpui::test]
+    async fn preview_scroll_honors_editor_scroll_sensitivity(cx: &mut TestAppContext) {
+        let (project, _, multi_workspace) =
+            markdown_workspace(cx, json!({ "note.md": "Paragraph\n\n".repeat(200) }), false).await;
+        open_project_file(cx, &project, &multi_workspace, "note.md", None, true).await;
+        let preview = open_preview_for_active_editor(cx, &multi_workspace);
+        let cx = &mut VisualTestContext::from_window(multi_workspace.into(), cx);
+        cx.run_until_parked();
+
+        let scroll_handle = preview.read_with(cx, |preview, _| preview.scroll_handle.clone());
+        assert!(scroll_handle.max_offset().y > px(2000.));
+        let line_height = cx.update(|window, _cx| window.line_height());
+        let initial_offset = point(px(0.), px(-1000.));
+
+        for (normal_sensitivity, fast_sensitivity) in
+            [(1.0_f32, 4.0_f32), (5.0, 15.0), (0.5, 2.0), (0.0, -1.0)]
+        {
+            cx.update(|_, cx| {
+                settings::SettingsStore::update_global(cx, |store, cx| {
+                    store.update_user_settings(cx, |settings| {
+                        settings.editor.scroll_sensitivity = Some(normal_sensitivity);
+                        settings.editor.fast_scroll_sensitivity = Some(fast_sensitivity);
+                    });
+                });
+            });
+            cx.run_until_parked();
+            for modifiers in [
+                Modifiers::default(),
+                Modifiers {
+                    alt: true,
+                    ..Default::default()
+                },
+            ] {
+                let sensitivity = if modifiers.alt {
+                    fast_sensitivity
+                } else {
+                    normal_sensitivity
+                }
+                .max(0.01);
+                for (delta, base_delta) in [
+                    (ScrollDelta::Pixels(point(px(0.), px(-10.))), px(-10.)),
+                    (ScrollDelta::Lines(point(0., -1.)), -line_height),
+                ] {
+                    scroll_handle.set_offset(initial_offset);
+                    cx.simulate_event(ScrollEvent {
+                        position: scroll_handle.bounds().center(),
+                        delta,
+                        modifiers,
+                        touch_phase: TouchPhase::Moved,
+                        ..Default::default()
+                    });
+                    cx.run_until_parked();
+
+                    let expected_offset = initial_offset.y + base_delta * sensitivity;
+                    assert!(
+                        (scroll_handle.offset().y - expected_offset).abs() < px(0.01),
+                        "{delta:?} with {modifiers:?}, normal sensitivity {normal_sensitivity} \
+                         and fast sensitivity {fast_sensitivity}: expected {expected_offset:?}, \
+                         got {:?}",
+                        scroll_handle.offset().y
+                    );
+                    assert_eq!(scroll_handle.offset().x, px(0.));
+                }
+            }
+        }
     }
 
     fn open_preview_for_active_editor(

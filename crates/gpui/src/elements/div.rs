@@ -23,8 +23,8 @@ use crate::{
     KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels,
-    Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
-    TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
+    Point, Render, ScrollEvent, ScrollSensitivity, SharedString, Size, Style, StyleRefinement,
+    Styled, Task, TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
 };
 use collections::HashMap;
 use gpui_util::ResultExt;
@@ -403,6 +403,16 @@ impl Interactivity {
         listener: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
     ) {
         self.on_scroll(listener);
+    }
+
+    /// Override the application-wide [`ScrollSensitivity`] for scroll events
+    /// targeting this element.
+    ///
+    /// This can be used to give individual scrollable regions their own
+    /// sensitivity, and takes precedence over the sensitivity of any outer
+    /// scrollable region.
+    pub fn scroll_sensitivity(&mut self, sensitivity: ScrollSensitivity) {
+        self.scroll_sensitivity = Some(sensitivity);
     }
 
     /// Bind the given callback to pinch gesture events during the bubble phase.
@@ -1096,6 +1106,17 @@ pub trait InteractiveElement: Sized {
         listener: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_scroll(listener)
+    }
+
+    /// Override the application-wide [`ScrollSensitivity`] for scroll events
+    /// targeting this element.
+    ///
+    /// This can be used to give individual scrollable regions their own
+    /// sensitivity, and takes precedence over the sensitivity of any outer
+    /// scrollable region.
+    fn scroll_sensitivity(mut self, sensitivity: ScrollSensitivity) -> Self {
+        self.interactivity().scroll_sensitivity(sensitivity);
+        self
     }
 
     /// Bind the given callback to pinch gesture events during the bubble phase.
@@ -2237,6 +2258,7 @@ pub struct Interactivity {
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    pub(crate) scroll_sensitivity: Option<ScrollSensitivity>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2479,7 +2501,11 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                Some(window.insert_hitbox_with_scroll_sensitivity(
+                                    bounds,
+                                    self.hitbox_behavior,
+                                    self.scroll_sensitivity,
+                                ))
                             } else {
                                 None
                             };
@@ -2503,6 +2529,7 @@ impl Interactivity {
             || style.mouse_cursor.is_some()
             || self.group.is_some()
             || self.scroll_offset.is_some()
+            || self.scroll_sensitivity.is_some()
             || self.tracked_focus_handle.is_some()
             || self.hover_style.is_some()
             || self.group_hover_style.is_some()
@@ -4541,8 +4568,8 @@ mod tests {
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
-        Keystroke, MouseMoveEvent, TestAppContext, TouchEvent, TouchId, canvas,
-        util::FluentBuilder as _,
+        Keystroke, Modifiers, MouseMoveEvent, ScrollDelta, ScrollSource, TestAppContext,
+        TouchEvent, TouchId, canvas, util::FluentBuilder as _,
     };
     use std::{cell::Cell, rc::Weak};
 
@@ -5780,6 +5807,125 @@ mod tests {
             .unwrap();
 
         assert_eq!(scroll_handle.max_offset().y, px(0.));
+    }
+
+    struct SensitiveScrollView {
+        scroll_handle: ScrollHandle,
+        sensitivity: Option<ScrollSensitivity>,
+    }
+
+    impl Render for SensitiveScrollView {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let scroller = div()
+                .id("sensitive-scroller")
+                .size(px(100.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll_handle);
+            let scroller = match self.sensitivity {
+                Some(sensitivity) => scroller.scroll_sensitivity(sensitivity),
+                None => scroller,
+            };
+
+            div()
+                .size_full()
+                .child(scroller.child(div().size(px(400.))))
+        }
+    }
+
+    #[gpui::test]
+    fn scroll_sensitivity_applies_to_pointer_scrolls(cx: &mut TestAppContext) {
+        let scroll_handle = ScrollHandle::new();
+        let (_view, cx) = cx.add_window_view(|_, _| SensitiveScrollView {
+            scroll_handle: scroll_handle.clone(),
+            sensitivity: None,
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+
+        let position = point(px(50.), px(50.));
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, px(-20.));
+
+        scroll_handle.set_offset(Point::default());
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            modifiers: Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, px(-50.));
+
+        scroll_handle.set_offset(Point::default());
+        let line_height = cx.update(|window, _cx| window.line_height());
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Lines(point(0., -2.)),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, -2. * line_height * 2.);
+    }
+
+    #[gpui::test]
+    fn scroll_sensitivity_can_be_overridden_per_element(cx: &mut TestAppContext) {
+        let scroll_handle = ScrollHandle::new();
+        let (_view, cx) = cx.add_window_view(|_, _| SensitiveScrollView {
+            scroll_handle: scroll_handle.clone(),
+            sensitivity: Some(ScrollSensitivity::new(1.0, 10.0)),
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+
+        let position = point(px(50.), px(50.));
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, px(-10.));
+
+        scroll_handle.set_offset(Point::default());
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            modifiers: Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, px(-100.));
+    }
+
+    #[gpui::test]
+    fn scroll_sensitivity_does_not_apply_to_touch_pans(cx: &mut TestAppContext) {
+        let scroll_handle = ScrollHandle::new();
+        let (_view, cx) = cx.add_window_view(|_, _| SensitiveScrollView {
+            scroll_handle: scroll_handle.clone(),
+            sensitivity: None,
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| cx.set_global(ScrollSensitivity::new(2.0, 5.0)));
+
+        cx.simulate_event(ScrollEvent {
+            position: point(px(50.), px(50.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            source: ScrollSource::Touch,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(scroll_handle.offset().y, px(-10.));
     }
 
     #[gpui::test]

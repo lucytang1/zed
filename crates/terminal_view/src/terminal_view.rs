@@ -758,7 +758,7 @@ impl TerminalView {
             && matches!(self.mode, TerminalMode::Standalone)
             && EditorSettings::get_global(cx).mouse_wheel_zoom
         {
-            theme_settings::adjust_buffer_font_size_for_scroll(event.delta, cx);
+            theme_settings::adjust_buffer_font_size_for_scroll(event.unscaled_delta(), cx);
             return cx.stop_propagation();
         }
 

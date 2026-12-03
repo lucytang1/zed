@@ -293,7 +293,7 @@ impl ImageView {
         cx: &mut Context<Self>,
     ) {
         if event.modifiers.control || event.modifiers.platform {
-            let delta: f32 = match event.delta {
+            let delta: f32 = match event.unscaled_delta() {
                 ScrollDelta::Pixels(pixels) => pixels.y.into(),
                 ScrollDelta::Lines(lines) => lines.y * SCROLL_LINE_MULTIPLIER,
             };

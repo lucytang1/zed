@@ -4989,7 +4989,7 @@ List of strings containing any combination of:
 
 ## Scroll Sensitivity
 
-- Description: Scroll sensitivity multiplier. This multiplier is applied to both the horizontal and vertical delta values while scrolling.
+- Description: Scroll sensitivity multiplier applied to pointer-driven scrolling in all scrollable surfaces. This multiplier is applied to both the horizontal and vertical delta values while scrolling.
 - Setting: `scroll_sensitivity`
 - Default: `1.0`
 
@@ -5009,7 +5009,7 @@ Positive `float` values
 
 ### Fast Scroll Sensitivity
 
-- Description: Scroll sensitivity multiplier for fast scrolling. This multiplier is applied to both the horizontal and vertical delta values while scrolling. Fast scrolling happens when a user holds the alt or option key while scrolling.
+- Description: Scroll sensitivity multiplier for fast scrolling in all scrollable surfaces. This multiplier is applied to both the horizontal and vertical delta values while scrolling. Fast scrolling happens when a user holds the alt or option key while scrolling.
 - Setting: `fast_scroll_sensitivity`
 - Default: `4.0`
 

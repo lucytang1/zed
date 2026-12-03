@@ -4546,6 +4546,70 @@ async fn test_autoscroll_horizontally_fitting_selection_reveals_full_span(cx: &m
 }
 
 #[gpui::test]
+async fn test_editor_scroll_honors_scroll_sensitivity(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+    let mut cx = EditorTestContext::new(cx).await;
+
+    let text = (0..200)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    cx.update_editor(|editor, window, cx| editor.set_text(text, window, cx));
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        SettingsStore::update_global(cx, |store, cx| {
+            store.update_user_settings(cx, |settings| {
+                settings.editor.scroll_sensitivity = Some(5.0);
+                settings.editor.fast_scroll_sensitivity = Some(15.0);
+            });
+        });
+    });
+    cx.run_until_parked();
+
+    let position = cx.update(|window, _cx| window.viewport_size().center());
+    let line_height = cx.update_editor(|editor, window, cx| {
+        editor
+            .style(cx)
+            .text
+            .line_height_in_pixels(window.rem_size())
+            .to_f64()
+    });
+
+    let scroll = |cx: &mut EditorTestContext, modifiers| {
+        cx.update_editor(|editor, window, cx| {
+            editor.set_scroll_position(gpui::Point::new(0., 0.), window, cx);
+        });
+        cx.simulate_event(gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-20.))),
+            modifiers,
+            touch_phase: gpui::TouchPhase::Moved,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        cx.update_editor(|editor, _, cx| editor.scroll_position(cx).y)
+    };
+
+    let normal_delta = scroll(&mut cx, Modifiers::none());
+    assert!(
+        (normal_delta - 20. * 5. / line_height).abs() < 1e-3,
+        "expected normal scroll to apply scroll_sensitivity, got {normal_delta}"
+    );
+
+    let fast_delta = scroll(
+        &mut cx,
+        Modifiers {
+            alt: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        (fast_delta - 20. * 15. / line_height).abs() < 1e-3,
+        "expected fast scroll to apply fast_scroll_sensitivity, got {fast_delta}"
+    );
+}
+
+#[gpui::test]
 async fn test_exclude_overscroll_margin_clamps_scroll_position(cx: &mut TestAppContext) {
     init_test(cx, |_| {});
     update_test_editor_settings(cx, &|settings| {

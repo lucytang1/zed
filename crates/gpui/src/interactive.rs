@@ -1,6 +1,6 @@
 use crate::{
-    BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
-    Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
+    App, BackGestureEvent, Bounds, Capslock, Context, Empty, Global, IntoElement, Keystroke,
+    LongPressEvent, Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
 };
 use smallvec::SmallVec;
 use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
@@ -524,8 +524,14 @@ pub struct ScrollEvent {
     /// started, so the whole gesture stays with the container it began on.
     pub position: Point<Pixels>,
 
-    /// The change in scroll position for this event.
+    /// The change in scroll position for this event, after applying
+    /// [`ScrollSensitivity`].
     pub delta: ScrollDelta,
+
+    /// The change in scroll position before applying [`ScrollSensitivity`].
+    /// This is `None` for events that have not been scaled, such as events
+    /// created outside of the platform input pipeline.
+    pub raw_delta: Option<ScrollDelta>,
 
     /// The modifiers that were held down when the scroll happened.
     pub modifiers: Modifiers,
@@ -536,6 +542,59 @@ pub struct ScrollEvent {
     /// The kind of input that produced this scroll.
     pub source: ScrollSource,
 }
+
+impl ScrollEvent {
+    /// Returns the scroll delta before any sensitivity multiplier was applied.
+    ///
+    /// Handlers that interpret scrolling as zooming should use this instead of
+    /// [`Self::delta`], so that scroll sensitivity only affects scrolling.
+    pub fn unscaled_delta(&self) -> ScrollDelta {
+        self.raw_delta.unwrap_or(self.delta)
+    }
+}
+
+/// Multipliers applied to scroll deltas from pointing devices.
+///
+/// The modifiers are read from the [`ScrollEvent`]: holding Alt/Option selects
+/// the fast multiplier. Values below `0.01` are clamped so that scrolling
+/// cannot be disabled accidentally.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollSensitivity {
+    /// The multiplier applied to normal scroll events.
+    pub normal: f32,
+    /// The multiplier applied while the Alt/Option key is held.
+    pub fast: f32,
+}
+
+impl ScrollSensitivity {
+    /// Creates a new scroll sensitivity.
+    pub const fn new(normal: f32, fast: f32) -> Self {
+        Self { normal, fast }
+    }
+
+    /// Returns the multiplier for the given modifiers.
+    pub fn multiplier(&self, modifiers: &Modifiers) -> f32 {
+        let multiplier = if modifiers.alt {
+            self.fast
+        } else {
+            self.normal
+        };
+        multiplier.max(0.01)
+    }
+
+    /// Returns the application-wide scroll sensitivity.
+    pub fn get(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+}
+
+impl Default for ScrollSensitivity {
+    fn default() -> Self {
+        Self::new(1.0, 1.0)
+    }
+}
+
+impl Global for ScrollSensitivity {}
 
 /// The former name of [`ScrollEvent`].
 #[deprecated(note = "renamed to `ScrollEvent`")]
@@ -636,6 +695,14 @@ impl ScrollDelta {
         match self {
             ScrollDelta::Pixels(delta) => *delta,
             ScrollDelta::Lines(delta) => point(line_height * delta.x, line_height * delta.y),
+        }
+    }
+
+    /// Multiplies this delta by the given factor.
+    pub fn scale(self, factor: f32) -> Self {
+        match self {
+            ScrollDelta::Pixels(delta) => ScrollDelta::Pixels(delta * factor),
+            ScrollDelta::Lines(delta) => ScrollDelta::Lines(delta * factor),
         }
     }
 

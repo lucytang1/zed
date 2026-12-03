@@ -1,6 +1,6 @@
 use core::num;
 
-use gpui::App;
+use gpui::{App, ScrollSensitivity};
 use language::CursorShape;
 use project::project_settings::DiagnosticSeverity;
 pub use settings::{
@@ -10,7 +10,7 @@ pub use settings::{
     MultiCursorModifier, OpenResultsIn, ScrollBeyondLastLine, ScrollbarDiagnostics,
     SeedQuerySetting, ShowMinimap, SnippetSortOrder,
 };
-use settings::{RegisterSetting, RelativeLineNumbers, Settings};
+use settings::{RegisterSetting, RelativeLineNumbers, Settings, SettingsStore};
 use ui::scrollbars::ShowScrollbar;
 
 /// Imports from the VSCode settings at
@@ -222,6 +222,27 @@ pub struct SearchSettings {
 impl EditorSettings {
     pub fn jupyter_enabled(cx: &App) -> bool {
         EditorSettings::get_global(cx).jupyter.enabled
+    }
+}
+
+pub(crate) fn init(cx: &mut App) {
+    update_scroll_sensitivity(cx);
+    cx.observe_global::<SettingsStore>(update_scroll_sensitivity)
+        .detach();
+}
+
+fn update_scroll_sensitivity(cx: &mut App) {
+    if !cx.has_global::<SettingsStore>() {
+        return;
+    }
+
+    let settings = EditorSettings::get_global(cx);
+    let sensitivity = ScrollSensitivity::new(
+        settings.scroll_sensitivity,
+        settings.fast_scroll_sensitivity,
+    );
+    if ScrollSensitivity::get(cx) != sensitivity {
+        cx.set_global(sensitivity);
     }
 }
 

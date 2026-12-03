@@ -10,8 +10,8 @@
 use crate::{
     Along as _, AnyElement, App, AvailableSpace, Axis, Bounds, ContentMask, DispatchPhase, Edges,
     Element, EntityId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
-    Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style, StyleRefinement, Styled,
-    Window, point, px, size,
+    Overflow, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSensitivity, Size, Style,
+    StyleRefinement, Styled, Window, point, px, size,
 };
 use collections::VecDeque;
 use refineable::Refineable as _;
@@ -30,6 +30,7 @@ pub fn list(
         render_item: Box::new(render_item),
         style: StyleRefinement::default(),
         sizing_behavior: ListSizingBehavior::default(),
+        scroll_sensitivity: None,
     }
 }
 
@@ -39,12 +40,20 @@ pub struct List {
     render_item: Box<RenderItemFn>,
     style: StyleRefinement,
     sizing_behavior: ListSizingBehavior,
+    scroll_sensitivity: Option<ScrollSensitivity>,
 }
 
 impl List {
     /// Set the sizing behavior for the list.
     pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
         self.sizing_behavior = behavior;
+        self
+    }
+
+    /// Override the application-wide [`ScrollSensitivity`] for scroll events
+    /// targeting this list.
+    pub fn scroll_sensitivity(mut self, sensitivity: ScrollSensitivity) -> Self {
+        self.scroll_sensitivity = Some(sensitivity);
         self
     }
 }
@@ -1555,7 +1564,11 @@ impl Element for List {
         let mut style = Style::default();
         style.refine(&self.style);
 
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let hitbox = window.insert_hitbox_with_scroll_sensitivity(
+            bounds,
+            HitboxBehavior::Normal,
+            self.scroll_sensitivity,
+        );
 
         let padding = content_insets(&style, bounds.size, window.rem_size());
 
